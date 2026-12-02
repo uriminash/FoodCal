@@ -1,0 +1,135 @@
+<!DOCTYPE html>
+<html lang="he" dir="rtl">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>קלוריות</title>
+<style>
+*{box-sizing:border-box}
+body{margin:0;font-family:-apple-system,Arial,sans-serif;background:#f8fafc;color:#0f172a;padding:16px;max-width:520px;margin:auto}
+h1{font-size:22px;margin:4px 0 12px}
+.card{background:#fff;border-radius:16px;padding:14px;margin-bottom:12px;box-shadow:0 2px 10px rgba(15,23,42,.05)}
+button{width:100%;padding:14px;border:0;border-radius:12px;background:#f97316;color:#fff;font-size:17px;margin-top:8px}
+button.sec{background:#e2e8f0;color:#0f172a}
+input[type=text]{width:100%;padding:12px;border:1px solid #e2e8f0;border-radius:12px;font-size:16px;margin-top:8px}
+img{max-width:100%;border-radius:12px;margin-top:8px}
+.row{display:flex;justify-content:space-between;padding:4px 0}
+.big{font-size:28px;font-weight:bold;color:#ea580c}
+.small{color:#64748b;font-size:13px}
+.item{border-top:1px solid #e2e8f0;padding:8px 0;display:flex;justify-content:space-between;gap:8px}
+.del{background:none;color:#ef4444;width:auto;padding:0 8px;margin:0;font-size:18px}
+</style>
+</head>
+<body>
+<h1>📷 קלוריות</h1>
+
+<div class="card">
+  <input type="file" id="file" accept="image/*" capture="environment" style="display:none">
+  <button id="pick">צלמי אוכל</button>
+  <img id="preview" style="display:none">
+  <input type="text" id="note" placeholder="מה זה? (למשל: חביתה משתי ביצים)">
+  <button id="go">חשבי</button>
+  <div id="msg" class="small"></div>
+</div>
+
+<div id="result" class="card" style="display:none"></div>
+
+<div class="card">
+  <div class="row"><b>סה"כ היום</b><span class="small" id="today"></span></div>
+  <div id="totals"></div>
+  <div id="list"></div>
+  <button class="sec" id="clear">נקי את היום</button>
+</div>
+
+<div class="card small">אומדן בלבד, לא ייעוץ תזונתי. המפתח נשמר באפליקציית המתכונים.</div>
+
+<script>
+const KEY_NAME='my_recipes_gemini_key', LOG='my_food_log';
+const MODEL='gemini-3.5-flash-lite';
+let imgB64=null;
+const $=id=>document.getElementById(id);
+const todayStr=()=>new Date().toISOString().slice(0,10);
+let log=JSON.parse(localStorage.getItem(LOG)||'[]');
+const save=()=>localStorage.setItem(LOG,JSON.stringify(log));
+
+$('pick').onclick=()=>$('file').click();
+$('file').onchange=e=>{
+  const f=e.target.files[0]; if(!f) return;
+  const r=new FileReader();
+  r.onload=()=>{
+    const im=new Image();
+    im.onload=()=>{
+      const s=Math.min(1,1024/Math.max(im.width,im.height));
+      const c=document.createElement('canvas');
+      c.width=im.width*s; c.height=im.height*s;
+      c.getContext('2d').drawImage(im,0,0,c.width,c.height);
+      const url=c.toDataURL('image/jpeg',0.8);
+      imgB64=url.split(',')[1];
+      $('preview').src=url; $('preview').style.display='block';
+    };
+    im.src=r.result;
+  };
+  r.readAsDataURL(f);
+};
+
+$('go').onclick=async()=>{
+  let key=localStorage.getItem(KEY_NAME);
+  if(!key){
+    key=prompt('הדביקי מפתח Gemini');
+    if(!key) return;
+    localStorage.setItem(KEY_NAME,key.trim()); key=key.trim();
+  }
+  const note=$('note').value.trim();
+  if(!imgB64 && !note){$('msg').textContent='צלמי או כתבי מה אכלת';return;}
+  $('msg').textContent='מחשבת...'; $('go').disabled=true;
+  const prompt=`אתה תזונאי. נתח את האוכל בתמונה ובתיאור הקצר והעריך את הערכים התזונתיים לכל המנה שנראית. החזר אך ורק JSON תקין, בלי markdown:
+{"name":"שם המנה בעברית","portion":"הערכת כמות בקצרה","calories":number,"carbs":number,"protein":number,"fat":number,"sugar":number,"fiber":number,"note":"משפט אחד בעברית על מידת הביטחון בהערכה"}
+קלוריות בקק"ל, השאר בגרם. תיאור המשתמשת: ${note||'(אין)'}`;
+  const parts=[{text:prompt}];
+  if(imgB64) parts.push({inline_data:{mime_type:'image/jpeg',data:imgB64}});
+  try{
+    const res=await fetch(`https://generativelanguage.googleapis.com/v1beta/models/${MODEL}:generateContent?key=${encodeURIComponent(key)}`,{
+      method:'POST',headers:{'Content-Type':'application/json'},
+      body:JSON.stringify({contents:[{role:'user',parts}],generationConfig:{temperature:0.2}})});
+    if(!res.ok){const e=await res.json().catch(()=>({}));throw new Error(e.error?.message||('HTTP '+res.status));}
+    const d=await res.json();
+    const t=(d.candidates?.[0]?.content?.parts||[]).map(p=>p.text||'').join('').replace(/```json\s*/gi,'').replace(/```/g,'').trim();
+    const j=JSON.parse(t);
+    show(j); $('msg').textContent='';
+  }catch(err){$('msg').textContent='שגיאה: '+err.message;}
+  $('go').disabled=false;
+};
+
+let last=null;
+function show(j){
+  last=j;
+  $('result').style.display='block';
+  $('result').innerHTML=`<b>${esc(j.name)}</b> <span class="small">${esc(j.portion||'')}</span>
+  <div class="big">${Math.round(j.calories)} קק"ל</div>
+  <div class="row"><span>פחמימות</span><b>${Math.round(j.carbs)} ג'</b></div>
+  <div class="row"><span>חלבון</span><b>${Math.round(j.protein)} ג'</b></div>
+  <div class="row"><span>שומן</span><b>${Math.round(j.fat)} ג'</b></div>
+  <div class="row"><span>סוכר</span><b>${Math.round(j.sugar||0)} ג'</b></div>
+  <div class="row"><span>סיבים</span><b>${Math.round(j.fiber||0)} ג'</b></div>
+  <div class="small">${esc(j.note||'')}</div>
+  <button id="add">הוסיפי ליומן</button>`;
+  $('add').onclick=()=>{
+    log.push({d:todayStr(),...last}); save(); render();
+    $('result').style.display='none'; $('preview').style.display='none';
+    $('note').value=''; imgB64=null; $('file').value='';
+  };
+}
+function esc(s){return String(s).replace(/[&<>]/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;'}[c]))}
+function render(){
+  const t=log.filter(x=>x.d===todayStr());
+  const sum=k=>Math.round(t.reduce((a,x)=>a+(+x[k]||0),0));
+  $('today').textContent=todayStr();
+  $('totals').innerHTML=`<div class="big">${sum('calories')} קק"ל</div><div class="small">פחמימות ${sum('carbs')} | חלבון ${sum('protein')} | שומן ${sum('fat')} ג'</div>`;
+  $('list').innerHTML=t.map(x=>`<div class="item"><span>${esc(x.name)}</span><span>${Math.round(x.calories)} <button class="del" data-i="${log.indexOf(x)}">✕</button></span></div>`).join('');
+  document.querySelectorAll('.del').forEach(b=>b.onclick=()=>{log.splice(+b.dataset.i,1);save();render();});
+}
+$('clear').onclick=()=>{if(confirm('למחוק את כל היום?')){log=log.filter(x=>x.d!==todayStr());save();render();}};
+render();
+</script>
+</body>
+</html>
