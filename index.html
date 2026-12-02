@@ -25,10 +25,10 @@ img{max-width:100%;border-radius:12px;margin-top:8px}
 
 <div class="card">
   <input type="file" id="file" accept="image/*" capture="environment" style="display:none">
-  <button id="pick">צלמי אוכל</button>
+  <button id="pick">צלם אוכל</button>
   <img id="preview" style="display:none">
   <input type="text" id="note" placeholder="מה זה? (למשל: חביתה משתי ביצים)">
-  <button id="go">חשבי</button>
+  <button id="go">חשב</button>
   <div id="msg" class="small"></div>
 </div>
 
@@ -38,10 +38,10 @@ img{max-width:100%;border-radius:12px;margin-top:8px}
   <div class="row"><b>סה"כ היום</b><span class="small" id="today"></span></div>
   <div id="totals"></div>
   <div id="list"></div>
-  <button class="sec" id="clear">נקי את היום</button>
+  <button class="sec" id="clear">נקה את היום</button>
 </div>
 
-<div class="card small">אומדן בלבד, לא ייעוץ תזונתי. המפתח נשמר באפליקציית המתכונים.</div>
+<div class="card small">אומדן בלבד, לא ייעוץ תזונתי. המפתח נשמר רק בטלפון.</div>
 
 <script>
 const KEY_NAME='my_recipes_gemini_key', LOG='my_food_log';
@@ -75,13 +75,13 @@ $('file').onchange=e=>{
 $('go').onclick=async()=>{
   let key=localStorage.getItem(KEY_NAME);
   if(!key){
-    key=prompt('הדביקי מפתח Gemini');
-    if(!key) return;
-    localStorage.setItem(KEY_NAME,key.trim()); key=key.trim();
+    key=prompt('נדרש מפתח Gemini חינמי (פעם אחת).\n1. היכנס ל-aistudio.google.com/apikey\n2. Create API key\n3. העתק והדבק כאן');
+    if(!key||!key.trim()) {$('msg').textContent='בלי מפתח אי אפשר לחשב. לחץ שוב כדי להדביק.';return;}
+    key=key.trim(); localStorage.setItem(KEY_NAME,key);
   }
   const note=$('note').value.trim();
-  if(!imgB64 && !note){$('msg').textContent='צלמי או כתבי מה אכלת';return;}
-  $('msg').textContent='מחשבת...'; $('go').disabled=true;
+  if(!imgB64 && !note){$('msg').textContent='צלם או כתוב מה אכלת';return;}
+  $('msg').textContent='מחשב...'; $('go').disabled=true;
   const prompt=`אתה תזונאי. נתח את האוכל בתמונה ובתיאור הקצר והעריך את הערכים התזונתיים לכל המנה שנראית. החזר אך ורק JSON תקין, בלי markdown:
 {"name":"שם המנה בעברית","portion":"הערכת כמות בקצרה","calories":number,"carbs":number,"protein":number,"fat":number,"sugar":number,"fiber":number,"note":"משפט אחד בעברית על מידת הביטחון בהערכה"}
 קלוריות בקק"ל, השאר בגרם. תיאור המשתמשת: ${note||'(אין)'}`;
@@ -91,7 +91,7 @@ $('go').onclick=async()=>{
     const res=await fetch(`https://generativelanguage.googleapis.com/v1beta/models/${MODEL}:generateContent?key=${encodeURIComponent(key)}`,{
       method:'POST',headers:{'Content-Type':'application/json'},
       body:JSON.stringify({contents:[{role:'user',parts}],generationConfig:{temperature:0.2}})});
-    if(!res.ok){const e=await res.json().catch(()=>({}));throw new Error(e.error?.message||('HTTP '+res.status));}
+    if(!res.ok){const e=await res.json().catch(()=>({}));if(res.status==400||res.status==403){localStorage.removeItem(KEY_NAME);}throw new Error((e.error?.message||('HTTP '+res.status))+' (אם המפתח שגוי, לחץ שוב והדבק מפתח חדש)');}
     const d=await res.json();
     const t=(d.candidates?.[0]?.content?.parts||[]).map(p=>p.text||'').join('').replace(/```json\s*/gi,'').replace(/```/g,'').trim();
     const j=JSON.parse(t);
@@ -112,7 +112,7 @@ function show(j){
   <div class="row"><span>סוכר</span><b>${Math.round(j.sugar||0)} ג'</b></div>
   <div class="row"><span>סיבים</span><b>${Math.round(j.fiber||0)} ג'</b></div>
   <div class="small">${esc(j.note||'')}</div>
-  <button id="add">הוסיפי ליומן</button>`;
+  <button id="add">הוסף ליומן</button>`;
   $('add').onclick=()=>{
     log.push({d:todayStr(),...last}); save(); render();
     $('result').style.display='none'; $('preview').style.display='none';
