@@ -67,6 +67,7 @@ $('file').onchange=e=>{
       imgB64=url.split(',')[1];
       $('preview').src=url; $('preview').style.display='block';
     };
+    im.onerror=()=>{$('msg').textContent='שגיאה בטעינת התמונה, נסי שוב';};
     im.src=r.result;
   };
   r.readAsDataURL(f);
@@ -75,17 +76,17 @@ $('file').onchange=e=>{
 $('go').onclick=async()=>{
   let key=localStorage.getItem(KEY_NAME);
   if(!key){
-    key=prompt('נדרש מפתח Gemini חינמי (פעם אחת).\n1. היכנס ל-aistudio.google.com/apikey\n2. Create API key\n3. העתק והדבק כאן');
+    key=window.prompt('נדרש מפתח Gemini חינמי (פעם אחת).\n1. היכנס ל-aistudio.google.com/apikey\n2. Create API key\n3. העתק והדבק כאן');
     if(!key||!key.trim()) {$('msg').textContent='בלי מפתח אי אפשר לחשב. לחץ שוב כדי להדביק.';return;}
     key=key.trim(); localStorage.setItem(KEY_NAME,key);
   }
   const note=$('note').value.trim();
   if(!imgB64 && !note){$('msg').textContent='צלם או כתוב מה אכלת';return;}
   $('msg').textContent='מחשב...'; $('go').disabled=true;
-  const prompt=`אתה תזונאי. נתח את האוכל בתמונה ובתיאור הקצר והעריך את הערכים התזונתיים לכל המנה שנראית. החזר אך ורק JSON תקין, בלי markdown:
+  const aiPrompt=`אתה תזונאי. נתח את האוכל בתמונה ובתיאור הקצר והעריך את הערכים התזונתיים לכל המנה שנראית. החזר אך ורק JSON תקין, בלי markdown:
 {"name":"שם המנה בעברית","portion":"הערכת כמות בקצרה","calories":number,"carbs":number,"protein":number,"fat":number,"sugar":number,"fiber":number,"note":"משפט אחד בעברית על מידת הביטחון בהערכה"}
 קלוריות בקק"ל, השאר בגרם. תיאור המשתמשת: ${note||'(אין)'}`;
-  const parts=[{text:prompt}];
+  const parts=[{text:aiPrompt}];
   if(imgB64) parts.push({inline_data:{mime_type:'image/jpeg',data:imgB64}});
   try{
     const res=await fetch(`https://generativelanguage.googleapis.com/v1beta/models/${MODEL}:generateContent?key=${encodeURIComponent(key)}`,{
